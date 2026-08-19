@@ -423,6 +423,8 @@ int main(int argc, char **argv)
   int UE_id = 0;
 
   NR_gNB_ULSCH_t *ulsch_gNB = &gNB->ulsch[UE_id];
+  ulsch_gNB->harq_pid = harq_pid;
+
   NR_UL_gNB_HARQ_t *harq_process_gNB = ulsch_gNB->harq_process;
   nfapi_nr_pusch_pdu_t *rel15_ul = &harq_process_gNB->ulsch_pdu;
   NR_gNB_PUSCH *pusch_vars = &gNB->pusch_vars[UE_id];
