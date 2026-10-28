@@ -2731,40 +2731,47 @@ void post_process_ulsch(gNB_MAC_INST *nr_mac,
     const uint64_t ready_ns =
         (uint64_t)ts.tv_sec * 1000000000ULL + ts.tv_nsec;
 
+    /* Construct the completed grant event. */
+    const edo_grant_trace_entry_t grant = {
+      .grant_ready_ns = ready_ns,
+
+      .sched_frame = frame,
+      .sched_slot = slot,
+      .target_frame = sched_pusch->frame,
+      .target_slot = sched_pusch->slot,
+
+      .rnti = UE->rnti,
+      .harq_pid = harq_id,
+      .harq_round = cur_harq->round,
+      .rv = pusch_pdu->pusch_data.rv_index,
+      .ndi = cur_harq->ndi,
+
+      .mcs = pusch_pdu->mcs_index,
+      .tbs_bytes = pusch_pdu->pusch_data.tb_size,
+      .rb_start = pusch_pdu->rb_start,
+      .rb_size = pusch_pdu->rb_size,
+      .qm = pusch_pdu->qam_mod_order,
+      .target_code_rate = pusch_pdu->target_code_rate,
+      .k2 = sched_pusch->tda_info.k2,
+
+      .start_symbol = pusch_pdu->start_symbol_index,
+      .n_symbols = pusch_pdu->nr_of_symbols,
+      .n_layers = pusch_pdu->nrOfLayers,
+      .bg = pusch_pdu->maintenance_parms_v3.ldpcBaseGraph
+    };
+
+    /* Existing offline tracing: unchanged behavior. */
     uint32_t idx = atomic_fetch_add_explicit(
         &edo_grant_trace_count, 1, memory_order_relaxed);
 
     if (idx < EDO_GRANT_TRACE_MAX) {
-      edo_grant_trace_entry_t *e = &edo_grant_trace[idx];
-
-      *e = (edo_grant_trace_entry_t) {
-        .grant_ready_ns = ready_ns,
-
-        .sched_frame = frame,
-        .sched_slot = slot,
-        .target_frame = sched_pusch->frame,
-        .target_slot = sched_pusch->slot,
-
-        .rnti = UE->rnti,
-        .harq_pid = harq_id,
-        .harq_round = cur_harq->round,
-        .rv = pusch_pdu->pusch_data.rv_index,
-        .ndi = cur_harq->ndi,
-
-        .mcs = pusch_pdu->mcs_index,
-        .tbs_bytes = pusch_pdu->pusch_data.tb_size,
-        .rb_start = pusch_pdu->rb_start,
-        .rb_size = pusch_pdu->rb_size,
-        .qm = pusch_pdu->qam_mod_order,
-        .target_code_rate = pusch_pdu->target_code_rate,
-        .k2 = sched_pusch->tda_info.k2,
-
-        .start_symbol = pusch_pdu->start_symbol_index,
-        .n_symbols = pusch_pdu->nr_of_symbols,
-        .n_layers = pusch_pdu->nrOfLayers,
-        .bg = pusch_pdu->maintenance_parms_v3.ldpcBaseGraph
-      };
+      edo_grant_trace[idx] = grant;
     }
+
+    /*
+    * Next step:
+    * edo_grant_ipc_publish(&grant);
+    */
   }
 
 }
