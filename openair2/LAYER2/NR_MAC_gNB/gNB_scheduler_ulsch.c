@@ -24,6 +24,7 @@
 #include "LAYER2/nr_rlc/nr_rlc_oai_api.h"
 #include "openair3/NRPPA/nrppa_gNB_config.h"
 #include "openair2/F1AP/lib/f1ap_positioning.h"
+#include "edo_grant_ipc_producer.h"
 
 extern _Thread_local int gnb_ul_collect_count_tls;
 extern _Thread_local int gnb_ul_first_target_slot_tls;
@@ -2416,21 +2417,7 @@ nfapi_nr_pusch_pdu_t *prepare_pusch_pdu(nfapi_nr_ul_tti_request_t *future_ul_tti
 
 #define EDO_GRANT_TRACE_MAX 300000
 
-typedef struct {
-  uint64_t grant_ready_ns;
-
-  int sched_frame, sched_slot;
-  int target_frame, target_slot;
-
-  int rnti;
-  int harq_pid, harq_round, rv, ndi;
-
-  int mcs, tbs_bytes;
-  int rb_start, rb_size;
-  int qm, target_code_rate, k2;
-
-  int start_symbol, n_symbols, n_layers, bg;
-} edo_grant_trace_entry_t;
+typedef edo_grant_event_t edo_grant_trace_entry_t;
 
 static edo_grant_trace_entry_t edo_grant_trace[EDO_GRANT_TRACE_MAX];
 static _Atomic uint32_t edo_grant_trace_count = 0;
@@ -2768,10 +2755,8 @@ void post_process_ulsch(gNB_MAC_INST *nr_mac,
       edo_grant_trace[idx] = grant;
     }
 
-    /*
-    * Next step:
-    * edo_grant_ipc_publish(&grant);
-    */
+    /* Publish to the real-time IPC ring, if enabled. */
+    edo_grant_ipc_publish(&grant);
   }
 
 }
