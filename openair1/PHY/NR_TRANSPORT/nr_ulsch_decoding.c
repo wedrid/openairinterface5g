@@ -7,6 +7,7 @@
  */
 
 // [from gNB coding]
+#include "edo_ldpc_completion_inline.h"
 #include "PHY/defs_gNB.h"
 #include "PHY/CODING/coding_extern.h"
 #include "PHY/CODING/coding_defs.h"
@@ -511,12 +512,41 @@ int nr_ulsch_decoding(PHY_VARS_gNB *phy_vars_gNB,
 
   // original code, replaced by edo for profiling //int ret_decoder = phy_vars_gNB->nrLDPC_coding_interface.nrLDPC_coding_decoder(&slot_parameters);
   // START edo for ldpc profiling
+#ifdef LDPC_CUDA
+  /* EDO: snapshot the grant keys before the batched decoder runs. */
+  uint16_t edo_completion_rnti[nb_pusch];
+  uint8_t edo_completion_harq_pid[nb_pusch];
+  for (int edo_i = 0; edo_i < nb_pusch; ++edo_i) {
+    uint8_t edo_ulsch_id = ULSCH_ids[edo_i];
+    NR_gNB_ULSCH_t *edo_ulsch = &phy_vars_gNB->ulsch[edo_ulsch_id];
+    edo_completion_rnti[edo_i] = (uint16_t)edo_ulsch->rnti;
+    edo_completion_harq_pid[edo_i] = (uint8_t)edo_ulsch->harq_pid;
+  }
+#endif
+
   uint64_t trace_decoder_start_ns = ldpc_trace_now_ns();
 
   int ret_decoder =
       phy_vars_gNB->nrLDPC_coding_interface.nrLDPC_coding_decoder(&slot_parameters);
 
   uint64_t trace_decoder_end_ns = ldpc_trace_now_ns();
+#ifdef LDPC_CUDA
+  /* EDO: the synchronous CUDA decoding interface has returned.
+   * The low-level decoder must have completed/synchronized ALL GPU work
+   * for this batch before we send any completion event.
+   * One notification per transport block; do not gate on CRC success.
+   * Errors are counted without putting logging on the decoder path.
+   */
+  static _Atomic uint64_t edo_completion_publish_errors = ATOMIC_VAR_INIT(0);
+  for (int edo_i = 0; edo_i < nb_pusch; ++edo_i) {
+    if (edo_ldpc_completion_notify_inline(
+            (uint16_t)frame, (uint16_t)nr_tti_rx,
+            edo_completion_rnti[edo_i], edo_completion_harq_pid[edo_i]) != 0) {
+      atomic_fetch_add_explicit(&edo_completion_publish_errors, 1,
+                                memory_order_relaxed);
+    }
+  }
+#endif
   for (int i = 0; i < nb_pusch; i++) {
 
     uint32_t idx = trace_indices[i];
