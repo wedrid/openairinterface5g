@@ -19,24 +19,26 @@
 #include <unistd.h>
 
 #define EDO_LDPC_COMPLETION_INLINE_MAGIC UINT32_C(0x45444F43)
-#define EDO_LDPC_COMPLETION_INLINE_VERSION UINT16_C(1)
+#define EDO_LDPC_COMPLETION_INLINE_VERSION UINT16_C(2)
 #define EDO_LDPC_COMPLETION_INLINE_SOCKET "/tmp/edo_ldpc_completion_v1.sock"
 
 typedef struct {
   uint32_t magic;
   uint16_t version;
   uint16_t size;
+  uint64_t start_raw_ns;
   uint64_t end_raw_ns;
   uint16_t frame, slot, rnti;
   uint8_t harq_pid;
   uint8_t reserved;
 } edo_ldpc_completion_inline_msg_t;
 
-_Static_assert(sizeof(edo_ldpc_completion_inline_msg_t) == 24,
+_Static_assert(sizeof(edo_ldpc_completion_inline_msg_t) == 32,
                "Unexpected completion message ABI");
 
 static inline int edo_ldpc_completion_notify_inline(
-    uint16_t frame, uint16_t slot, uint16_t rnti, uint8_t harq_pid)
+    uint16_t frame, uint16_t slot, uint16_t rnti,
+    uint8_t harq_pid, uint64_t start_raw_ns)
 {
   /* A shared, nonblocking datagram socket. The first call creates it. */
   static _Atomic int cached_fd = ATOMIC_VAR_INIT(-1);
@@ -63,6 +65,7 @@ static inline int edo_ldpc_completion_notify_inline(
     .magic = EDO_LDPC_COMPLETION_INLINE_MAGIC,
     .version = EDO_LDPC_COMPLETION_INLINE_VERSION,
     .size = sizeof(edo_ldpc_completion_inline_msg_t),
+    .start_raw_ns = start_raw_ns,
     .end_raw_ns = t_ns,
     .frame = frame,
     .slot = slot,

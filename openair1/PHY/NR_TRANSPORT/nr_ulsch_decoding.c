@@ -541,7 +541,8 @@ int nr_ulsch_decoding(PHY_VARS_gNB *phy_vars_gNB,
   for (int edo_i = 0; edo_i < nb_pusch; ++edo_i) {
     if (edo_ldpc_completion_notify_inline(
             (uint16_t)frame, (uint16_t)nr_tti_rx,
-            edo_completion_rnti[edo_i], edo_completion_harq_pid[edo_i]) != 0) {
+            edo_completion_rnti[edo_i], edo_completion_harq_pid[edo_i],
+            trace_call_start_ns) != 0) {
       atomic_fetch_add_explicit(&edo_completion_publish_errors, 1,
                                 memory_order_relaxed);
     }

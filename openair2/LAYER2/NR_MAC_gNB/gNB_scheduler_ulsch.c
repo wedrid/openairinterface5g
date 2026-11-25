@@ -2422,6 +2422,19 @@ typedef edo_grant_event_t edo_grant_trace_entry_t;
 static edo_grant_trace_entry_t edo_grant_trace[EDO_GRANT_TRACE_MAX];
 static _Atomic uint32_t edo_grant_trace_count = 0;
 
+/* EDO MSG3 GRANT NOTIFICATION: share the existing IPC producer and offline trace.
+ * This is called from the random-access scheduler, not from a second producer TU. */
+void edo_publish_msg3_grant_event(const edo_grant_event_t *event)
+{
+  if (!event)
+    return;
+  uint32_t idx = atomic_fetch_add_explicit(&edo_grant_trace_count, 1, memory_order_relaxed);
+  if (idx < EDO_GRANT_TRACE_MAX)
+    edo_grant_trace[idx] = *event;
+  edo_grant_ipc_publish(event);
+}
+
+
 static void edo_grant_trace_dump(void)
 {
   /* Do not let an empty process overwrite a valid grant trace.
@@ -2445,7 +2458,7 @@ static void edo_grant_trace_dump(void)
   fprintf(f,
     "grant_ready_ns,"
     "sched_frame,sched_slot,target_frame,target_slot,"
-    "rnti,harq_pid,harq_round,rv,ndi,"
+    "rnti,harq_pid,harq_round,rv,ndi,grant_type,"
     "mcs,tbs_bytes,rb_start,rb_size,qm,target_code_rate,k2,"
     "start_symbol,n_symbols,n_layers,bg\n");
 
@@ -2464,7 +2477,8 @@ static void edo_grant_trace_dump(void)
 
     fprintf(f, ",%d,%d,%d,%d,%d",
       e->rnti, e->harq_pid, e->harq_round,
-      e->rv, e->ndi);
+      e->rv, e->ndi & 1);
+    fprintf(f, ",%s", (e->ndi & EDO_GRANT_MSG3_NDI_FLAG) ? "msg3" : "regular");
 
     fprintf(f, ",%d,%d,%d,%d,%d,%d,%d",
       e->mcs, e->tbs_bytes, e->rb_start,

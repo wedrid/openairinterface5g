@@ -22,6 +22,49 @@
 #include "openair2/LAYER2/nr_rlc/nr_rlc_oai_api.h"
 
 #include <executables/softmodem-common.h>
+#include "edo_grant_ipc.h"
+#include <time.h>
+
+
+/* EDO MSG3 GRANT NOTIFICATION: initial Msg3 and retransmissions both use this
+ * event format. Publish only after the PUSCH scheduling decision is committed.
+ * Do NOT include edo_grant_ipc_producer.h here: it owns the producer instance. */
+extern void edo_publish_msg3_grant_event(const edo_grant_event_t *event);
+
+static void edo_notify_msg3_grant(int sched_frame, int sched_slot,
+                                  int target_frame, int target_slot,
+                                  int rnti, int harq_round, int k2,
+                                  const nfapi_nr_pusch_pdu_t *pusch_pdu)
+{
+  struct timespec ts;
+  clock_gettime(CLOCK_MONOTONIC_RAW, &ts);
+  const uint64_t ready_ns = (uint64_t)ts.tv_sec * 1000000000ULL + ts.tv_nsec;
+
+  const edo_grant_event_t grant = {
+    .grant_ready_ns = ready_ns,
+    .sched_frame = sched_frame,
+    .sched_slot = sched_slot,
+    .target_frame = target_frame,
+    .target_slot = target_slot,
+    .rnti = rnti,
+    .harq_pid = pusch_pdu->pusch_data.harq_process_id,
+    .harq_round = harq_round,
+    .rv = pusch_pdu->pusch_data.rv_index,
+    .ndi = 1 | EDO_GRANT_MSG3_NDI_FLAG, /* IPC marker, not the DCI NDI */
+    .mcs = pusch_pdu->mcs_index,
+    .tbs_bytes = pusch_pdu->pusch_data.tb_size,
+    .rb_start = pusch_pdu->rb_start,
+    .rb_size = pusch_pdu->rb_size,
+    .qm = pusch_pdu->qam_mod_order,
+    .target_code_rate = pusch_pdu->target_code_rate,
+    .k2 = k2,
+    .start_symbol = pusch_pdu->start_symbol_index,
+    .n_symbols = pusch_pdu->nr_of_symbols,
+    .n_layers = pusch_pdu->nrOfLayers,
+    .bg = pusch_pdu->maintenance_parms_v3.ldpcBaseGraph,
+  };
+  edo_publish_msg3_grant_event(&grant);
+}
 
 static const float ssb_per_rach_occasion[8] = {0.125, 0.25, 0.5, 1, 2, 4, 8};
 
@@ -992,6 +1035,10 @@ static void nr_generate_Msg3_retransmission(module_id_t module_idP,
   ra->ra_state = nrRA_WAIT_Msg3;
   ra->Msg3_frame = sched_frame;
   ra->Msg3_slot = sched_slot;
+
+  /* EDO MSG3 GRANT NOTIFICATION: DCI and UL retransmission are committed. */
+  edo_notify_msg3_grant(frame, slot, sched_frame, sched_slot,
+                        UE->rnti, ra->msg3_round, K2, pusch_pdu);
 }
 
 static bool get_feasible_msg3_tda(const NR_ServingCellConfigCommon_t *scc,
@@ -1321,6 +1368,10 @@ nr_add_msg3(module_id_t module_idP, int CC_id, frame_t frameP, slot_t slotP, NR_
 
   // calling function to fill rar message
   nr_fill_rar(UE, RAR_pdu, pusch_pdu);
+
+  /* EDO MSG3 GRANT NOTIFICATION: initial RAR-scheduled PUSCH is committed. */
+  edo_notify_msg3_grant(frameP, slotP, ra->Msg3_frame, ra->Msg3_slot,
+                        UE->rnti, 0, tda_info.k2, pusch_pdu);
 }
 
 static bool check_msg2_monitoring(const NR_SearchSpace_t *ss, int slots_per_frame, int current_frame, int current_slot)

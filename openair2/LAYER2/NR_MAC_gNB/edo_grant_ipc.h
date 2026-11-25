@@ -17,6 +17,10 @@
 #define EDO_GRANT_IPC_MAGIC 0x45444752u
 #define EDO_GRANT_IPC_VERSION 1u
 
+/* IPC-only metadata: the low bit of ndi is the real NDI (0 or 1); this
+ * additional bit tags Msg3. No changes to the wire/shared-memory layout. */
+#define EDO_GRANT_MSG3_NDI_FLAG 0x100
+
 #define EDO_GRANT_IPC_CAPACITY 4096u
 
 /* Information describing one completed UL grant. */
