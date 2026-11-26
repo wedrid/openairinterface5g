@@ -200,7 +200,12 @@ void free_gNB_ulsch(NR_gNB_ULSCH_t *ulsch, uint16_t N_RB_UL)
       ulsch->harq_process->b = NULL;
     }
 #ifdef LDPC_CUDA
-    // TODO
+    // allocated with cudaHostAlloc() in new_gNB_ulsch(); decoding completes synchronously, so no GPU
+    // work references them once the L1 threads are stopped
+    cudaFreeHost(ulsch->harq_process->c);
+    ulsch->harq_process->c = NULL;
+    cudaFreeHost(ulsch->harq_process->d);
+    ulsch->harq_process->d = NULL;
 #else
     free_and_zero(ulsch->harq_process->c);
     free_and_zero(ulsch->harq_process->d);
