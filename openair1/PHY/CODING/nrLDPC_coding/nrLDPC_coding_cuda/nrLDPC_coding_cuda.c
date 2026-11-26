@@ -9,6 +9,7 @@
 #include "openair1/PHY/CODING/nrLDPC_defs.h"
 #include "openair1/PHY/CODING/nrLDPC_decoder/nrLDPC_types.h"
 #include "openair1/PHY/CODING/nrLDPC_coding/nrLDPC_coding_interface.h"
+#include "nrLDPC_CUDA_shared_param.h"
 
 
 /* segment interface */
@@ -164,6 +165,31 @@ static void close_default_ldpc(nrLDPC_coding_interface_t *ldpc)
   ldpc->nrLDPC_coding_shutdown();
   dlclose(ldpc_lib_handle);
   ldpc_lib_handle = NULL;
+}
+
+/* Optional entry point of the LDPC coding interface (see nrLDPC_coding_interface.h): sizes the HARQ
+ * soft buffers and decoder buffers for at most max_num_segments code blocks per TB. Must be called
+ * before nrLDPC_coding_init(); TBs with more code blocks are rejected by the decoder. */
+extern int d_array_size;
+int32_t nrLDPC_coding_set_max_num_segments(int max_num_segments)
+{
+  int n = max_num_segments <= 0 ? LDPC_CUDA_MAX_NUM_SEGMENTS : max_num_segments;
+  if (n > LDPC_CUDA_MAX_NUM_SEGMENTS) {
+    LOG_W(NR_PHY,
+          "[LDPC CUDA] requested capacity of %d code blocks exceeds the supported maximum, using %d\n",
+          n,
+          LDPC_CUDA_MAX_NUM_SEGMENTS);
+    n = LDPC_CUDA_MAX_NUM_SEGMENTS;
+  }
+  if (d_array_size > 0 && n != ldpc_cuda_max_num_segments) {
+    LOG_E(NR_PHY,
+          "[LDPC CUDA] cannot change the capacity from %d to %d code blocks after initialisation\n",
+          ldpc_cuda_max_num_segments,
+          n);
+    return -1;
+  }
+  ldpc_cuda_max_num_segments = n;
+  return 0;
 }
 
 extern int32_t nrLDPC_coding_init_cuda(int max_num_pxsch);

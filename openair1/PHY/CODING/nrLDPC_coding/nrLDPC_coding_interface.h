@@ -214,6 +214,20 @@ typedef int32_t(nrLDPC_coding_init_t)(int);
 typedef int32_t(nrLDPC_coding_shutdown_t)(void);
 
 /**
+ * \brief optional entry point: maximum number of code blocks per transport block
+ * A library that preallocates storage per HARQ id or per code block (e.g. the CUDA library) may
+ * export a function of this type named NRLDPC_CODING_SET_MAX_NUM_SEGMENTS_FNAME.
+ * load_nrLDPC_coding_interface_ext() calls it once, before nrLDPC_coding_init(), if the loaded
+ * library exports it; libraries that do not export it are unaffected. The caller promises that no
+ * transport block passed to nrLDPC_coding_decoder() has more code blocks; the library must reject
+ * (not truncate) a transport block that does.
+ * \param max_num_segments maximum number of code blocks per TB, <= 0 keeps the library default
+ * \return 0 on success
+ */
+typedef int32_t(nrLDPC_coding_set_max_num_segments_t)(int);
+#define NRLDPC_CODING_SET_MAX_NUM_SEGMENTS_FNAME "nrLDPC_coding_set_max_num_segments"
+
+/**
  * \brief slot decoding function interface
  * \param nrLDPC_slot_decoding_parameters pointer to the structure holding the parameters necessary for decoding
  */
@@ -233,6 +247,9 @@ typedef struct nrLDPC_coding_interface_s {
 } nrLDPC_coding_interface_t;
 
 int load_nrLDPC_coding_interface(char *version, nrLDPC_coding_interface_t *interface, int);
+/// same as load_nrLDPC_coding_interface(), and passes max_num_segments (if > 0) to the optional
+/// NRLDPC_CODING_SET_MAX_NUM_SEGMENTS_FNAME entry point of the loaded library
+int load_nrLDPC_coding_interface_ext(char *version, nrLDPC_coding_interface_t *interface, int max_num_pxsch, int max_num_segments);
 int free_nrLDPC_coding_interface(nrLDPC_coding_interface_t *interface);
 
 #endif

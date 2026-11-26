@@ -14,6 +14,12 @@
 
 #define NUMBER_FRAMES_PHY_UE_INACTIVE 10
 
+/*! \brief Number of code blocks per UL transport block for which new_gNB_ulsch() sizes the per-ULSCH
+  buffers (harq_process->b, ->c and ->d). The gNB does not support larger transport blocks.
+  @param N_RB_UL UL carrier bandwidth in PRBs
+*/
+uint16_t nr_ulsch_max_num_segments(uint16_t N_RB_UL);
+
 void free_gNB_ulsch(NR_gNB_ULSCH_t *ulsch, uint16_t N_RB_UL);
 
 NR_gNB_ULSCH_t new_gNB_ulsch(uint8_t max_ldpc_iterations, uint16_t N_RB_UL);

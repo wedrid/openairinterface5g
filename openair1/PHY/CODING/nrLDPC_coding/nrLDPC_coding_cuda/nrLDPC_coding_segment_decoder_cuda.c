@@ -38,6 +38,8 @@ cudaStream_t decoderStreams[MAX_NUM_NR_DLSCH_SEGMENTS_PER_LAYER * 4];
 cudaStream_t decoderDoneEvents[MAX_NUM_NR_DLSCH_SEGMENTS_PER_LAYER * 4];
 
 int d_array_size = 0;
+int ldpc_cuda_max_num_segments = LDPC_CUDA_MAX_NUM_SEGMENTS;
+static size_t harq_d_buffer_bytes = 0; // bytes per HARQ soft buffer
 
 void launch_deinterleave_i16(int Qm, int E1, int E2, int C, int r_firstE2,int16_t* e, const int16_t* f,cudaStream_t *s,int8_t sidx);
 int nr_rate_matching_ldpc_rx_cuda(uint32_t Tbslbrm,
@@ -80,6 +82,23 @@ void nr_process_decode_segment_cuda(nrLDPC_TB_decoding_parameters_t *segs)
 
   // use seg0 as canonical
   const int C = segs->C;
+
+  // The HARQ soft buffers and decoder buffers hold ldpc_cuda_max_num_segments code blocks. A larger TB
+  // is rejected and reported as a CRC failure, never truncated. This cannot happen within the
+  // capacity the caller declared through nrLDPC_coding_set_max_num_segments(). Not handed to the CPU
+  // decoder: its gNB soft buffers (harq_process->d) are not sized for more code blocks either.
+  if (C > ldpc_cuda_max_num_segments) {
+    LOG_E(NR_PHY,
+          "[LDPC CUDA] TB rejected: %d code blocks exceed the configured capacity of %d (harq id %u), reported as CRC failure\n",
+          C,
+          ldpc_cuda_max_num_segments,
+          segs->harq_unique_pid);
+    *segs->processedSegments = 0;
+    for (int r = 0; r < C && r < NR_LDPC_MAX_NUM_CB; r++)
+      segs->decodeSuccess[r] = false;
+    return;
+  }
+
   const int Z = segs->Z;
   const int Kc = segs->BG == 2 ? 52 : 68;
   const int K  = segs->K;
@@ -270,11 +289,20 @@ void LDPCint_rm_init(int max_num_pxsch) {
   err = cudaMalloc((void *)&harq_d_array_dev,sizeof(int16_t*) * max_num_pxsch);
   AssertFatal(err == cudaSuccess,"CUDA Error (harq_d_array_dev): %s\n", cudaGetErrorString(err));
   LOG_I(PHY,"Allocated %ld bytes for harq_d_array_dev @ %p\n",sizeof(int16_t*)*max_num_pxsch,harq_d_array_dev);
+  // One soft buffer per HARQ id, ldpc_cuda_max_num_segments code blocks each, with the per-code-block
+  // stride used by the rate-recovery kernel (ldpc_rate_matching.cu: d + r * 68*384 int16)
+  harq_d_buffer_bytes = (size_t)ldpc_cuda_max_num_segments * LDPC_CUDA_SEG_STRIDE * sizeof(int16_t);
   for (int i=0;i<max_num_pxsch;i++) {
-    err=cudaMalloc((void **)&harq_d_array[i],MAX_NUM_NR_DLSCH_SEGMENTS_PER_LAYER * 4 *OAI_LDPC_DECODER_MAX_NUM_LLR*sizeof(int16_t));
-    LOG_I(PHY,"Allocating %ld bytes for harq_d_array[%d] @ %p\n",MAX_NUM_NR_DLSCH_SEGMENTS_PER_LAYER * 4 *OAI_LDPC_DECODER_MAX_NUM_LLR*sizeof(int16_t),i,harq_d_array[i]);
+    err=cudaMalloc((void **)&harq_d_array[i],harq_d_buffer_bytes);
+    LOG_D(PHY,"Allocating %ld bytes for harq_d_array[%d] @ %p\n",harq_d_buffer_bytes,i,harq_d_array[i]);
     AssertFatal(err == cudaSuccess,"CUDA Error (harq_d_dev): %s\n", cudaGetErrorString(err));
   }
+  LOG_I(PHY,
+        "Allocated %d HARQ soft buffers of %ld bytes (%d code blocks of %d int16)\n",
+        max_num_pxsch,
+        harq_d_buffer_bytes,
+        ldpc_cuda_max_num_segments,
+        LDPC_CUDA_SEG_STRIDE);
   cudaMemcpy(harq_d_array_dev,harq_d_array,sizeof(int16_t*)*max_num_pxsch,cudaMemcpyHostToDevice);
   if (!pageable && !integrated) {
     LOG_I(PHY,"Allocating device array for harq_f \n");

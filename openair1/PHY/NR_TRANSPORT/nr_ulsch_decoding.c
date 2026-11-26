@@ -181,7 +181,7 @@ static void ldpc_trace_dump(void)
         total_seen > count ? total_seen - count : 0);
 }
 
-void free_gNB_ulsch(NR_gNB_ULSCH_t *ulsch, uint16_t N_RB_UL)
+uint16_t nr_ulsch_max_num_segments(uint16_t N_RB_UL)
 {
   uint16_t a_segments = MAX_NUM_NR_ULSCH_SEGMENTS; // number of segments to be allocated
 
@@ -189,7 +189,11 @@ void free_gNB_ulsch(NR_gNB_ULSCH_t *ulsch, uint16_t N_RB_UL)
     a_segments = a_segments * N_RB_UL;
     a_segments = a_segments / 273 + 1;
   }
+  return a_segments;
+}
 
+void free_gNB_ulsch(NR_gNB_ULSCH_t *ulsch, uint16_t N_RB_UL)
+{
   if (ulsch->harq_process) {
     if (ulsch->harq_process->b) {
       free_and_zero(ulsch->harq_process->b);
@@ -219,12 +223,7 @@ NR_gNB_ULSCH_t new_gNB_ulsch(uint8_t max_ldpc_iterations, uint16_t N_RB_UL)
     atexit(ldpc_trace_dump);
   }
   // END for ldpc time profile (edo)
-  uint16_t a_segments = MAX_NUM_NR_ULSCH_SEGMENTS; // number of segments to be allocated
-
-  if (N_RB_UL != 273) {
-    a_segments = a_segments * N_RB_UL;
-    a_segments = a_segments / 273 + 1;
-  }
+  const uint16_t a_segments = nr_ulsch_max_num_segments(N_RB_UL); // number of segments to be allocated
 
   uint32_t ulsch_bytes = a_segments * 1056; // allocated bytes per segment
   NR_gNB_ULSCH_t ulsch = {0};
