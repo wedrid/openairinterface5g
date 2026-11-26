@@ -203,6 +203,13 @@ typedef struct nrLDPC_slot_encoding_parameters_s{
   nrLDPC_TB_encoding_parameters_t *TBs;
 } nrLDPC_slot_encoding_parameters_t;
 
+/// Number of harq_unique_pid values (2 * HARQ pid + codeword) the NR UE uses with its LDPC coding library
+#define NR_UE_LDPC_NUM_HARQ_IDS 32
+
+/**
+ * \brief initialization function interface
+ * \param max_num_pxsch number of distinct harq_unique_pid values the caller uses (0 .. max_num_pxsch - 1)
+ */
 typedef int32_t(nrLDPC_coding_init_t)(int);
 typedef int32_t(nrLDPC_coding_shutdown_t)(void);
 

@@ -142,13 +142,18 @@ int nr_ulsch_decoding(PHY_VARS_gNB *phy_vars_gNB,
     TB_parameters->G = G;
 
 
-    // The harq_pid is not unique among the active HARQ processes in the instance so we use ULSCH_id instead
-    TB_parameters->harq_unique_pid = (phy_vars_gNB->max_nb_pusch * harq_pid) + ULSCH_id;
-    AssertFatal(TB_parameters->harq_unique_pid < 0xffffffff,
-                "harq_unique_pid >= %d, harq_pid %d, ULSCH_id %d\n",
-                16 * phy_vars_gNB->max_nb_pusch,
-                harq_pid,
-                ULSCH_id);
+    // The harq_pid is not unique among the active HARQ processes in the instance so we use ULSCH_id instead.
+    // A ULSCH context is bound to exactly one (RNTI, harq_pid) while it is active (find_nr_ulsch_idx()),
+    // a retransmission finds the same context, and the context is released only after a successful
+    // decode (or after NUMBER_FRAMES_PHY_UE_INACTIVE frames without activity). ULSCH_id therefore
+    // identifies the HARQ process for its whole lifetime, like the per-context harq_process->d buffer
+    // used by the CPU decoder. The coding library is initialised with max_nb_pusch ids (nr_init.c).
+    AssertFatal(ULSCH_id < phy_vars_gNB->max_nb_pusch,
+                "ULSCH_id %d out of range (max_nb_pusch %d), harq_pid %d\n",
+                ULSCH_id,
+                phy_vars_gNB->max_nb_pusch,
+                harq_pid);
+    TB_parameters->harq_unique_pid = ULSCH_id;
 
     // ------------------------------------------------------------------
     TB_parameters->nb_rb = pusch_pdu->rb_size;

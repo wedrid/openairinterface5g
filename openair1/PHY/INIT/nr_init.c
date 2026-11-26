@@ -143,7 +143,13 @@ void phy_init_nr_gNB(PHY_VARS_gNB *gNB)
   /// Transport init necessary for NR synchro
   init_nr_transport(gNB);
 
-  int ret_loader = load_nrLDPC_coding_interface(NULL, &gNB->nrLDPC_coding_interface, 16 * gNB->max_nb_pusch);
+  // nr_ulsch_decoding() uses ULSCH_id as harq_unique_pid, so the decoder needs max_nb_pusch HARQ ids.
+  // The physical simulators reuse this coding library instance for their UE
+  // (UE->nrLDPC_coding_interface = gNB->nrLDPC_coding_interface), whose DL decoder uses
+  // 2 * harq_pid + codeword as harq_unique_pid and otherwise gets NR_UE_LDPC_NUM_HARQ_IDS ids
+  // (nr-uesoftmodem.c): never provision fewer than that.
+  const int ldpc_num_harq_ids = max(gNB->max_nb_pusch, NR_UE_LDPC_NUM_HARQ_IDS);
+  int ret_loader = load_nrLDPC_coding_interface(NULL, &gNB->nrLDPC_coding_interface, ldpc_num_harq_ids);
   AssertFatal(ret_loader == 0, "error loading LDPC library\n");
 
   init_DLSCH_struct(gNB);
