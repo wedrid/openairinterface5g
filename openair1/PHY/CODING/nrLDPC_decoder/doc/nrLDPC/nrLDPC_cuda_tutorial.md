@@ -185,6 +185,37 @@ Using MCS 27 with 273 PRBs and 2x2 MIMO (`-W2 -y2 -z2`).
 ./nr_ulsim -n100 -s40 -m27 -R273 -r273 -W2 -y2 -z2 -P -Q --loader.ldpc.shlibversion _cuda
 ```
 
+## Memory Footprint
+
+The library allocates everything once, in `nrLDPC_coding_init()`; nothing is allocated while decoding.
+On Jetson every `cudaMalloc()` byte is system DRAM.
+
+* **HARQ soft buffers**: one per HARQ id. The gNB uses the ULSCH context index as HARQ id
+  (`harq_unique_pid`), so it requests `max(max_nb_pusch, 32)` buffers, where
+  `max_nb_pusch = MAX_MOBILES_PER_GNB x` UL slots buffered (80 with 5 UL slots per TDD period). The
+  minimum of 32 covers the UE of the physical simulators, which shares the gNB's library instance.
+* **Capacity** (code blocks per TB): the gNB passes `max(nr_ulsch_max_num_segments(N_RB_UL),
+  nr_dlsch_max_num_segments())` through the optional entry point `nrLDPC_coding_set_max_num_segments()`
+  (see `nrLDPC_coding_interface.h`). This is the same bound the gNB uses for its own per-ULSCH buffers,
+  e.g. 26 code blocks at 51 PRB. Callers that do not pass a capacity (nr-uesoftmodem, ldpctest) keep
+  144. Each soft buffer is `capacity x 68 x 384 x sizeof(int16_t)` bytes; the six decoder working
+  buffers hold `capacity` code blocks (`p_out_dev` is not allocated on integrated GPUs).
+* A TB with more code blocks than the capacity is **rejected**: an `[LDPC CUDA] TB rejected` error is
+  logged and the TB is reported as a CRC failure. It is never truncated.
+
+At startup the library prints, once:
+
+```
+[LDPC CUDA] ldpc-cuda-memfix-1: HARQ buffer count: 80
+[LDPC CUDA] HARQ buffer capacity: 26 code blocks, 1357824 bytes per buffer
+[LDPC CUDA] Total HARQ allocation: 103.59 MiB
+[LDPC CUDA] Working buffers: 8.03 MiB, deinterleaver/pointer tables: 2.80 MiB, encoder: 0.66 MiB
+[LDPC CUDA] Total explicit CUDA allocations: 115.08 MiB
+```
+
+(51 PRB, 1 TX antenna, 5 UL slots per TDD period. Before this change the same configuration allocated
+1280 buffers of 7,776,000 bytes, 9.3 GiB.) CUDA contexts, streams and graphs are not included.
+
 ## E2E Test
 
 To be continued :）
