@@ -149,7 +149,14 @@ void phy_init_nr_gNB(PHY_VARS_gNB *gNB)
   // 2 * harq_pid + codeword as harq_unique_pid and otherwise gets NR_UE_LDPC_NUM_HARQ_IDS ids
   // (nr-uesoftmodem.c): never provision fewer than that.
   const int ldpc_num_harq_ids = max(gNB->max_nb_pusch, NR_UE_LDPC_NUM_HARQ_IDS);
-  int ret_loader = load_nrLDPC_coding_interface(NULL, &gNB->nrLDPC_coding_interface, ldpc_num_harq_ids);
+  // Largest TB (in code blocks) this instance must decode. The gNB's per-ULSCH buffers
+  // (harq_process->b/c/d, new_gNB_ulsch()) only hold nr_ulsch_max_num_segments() code blocks, so a
+  // larger UL TB is not supported anyway. The DL bound covers the UE of the physical simulators,
+  // which decodes TBs produced by this gNB's DLSCH (new_gNB_dlsch() uses the same rule).
+  const uint16_t dl_grid_size = cfg->carrier_config.dl_grid_size[fp->numerology_index].value;
+  const int ldpc_max_num_segments = max(nr_ulsch_max_num_segments(fp->N_RB_UL), nr_dlsch_max_num_segments(fp, dl_grid_size));
+  int ret_loader =
+      load_nrLDPC_coding_interface_ext(NULL, &gNB->nrLDPC_coding_interface, ldpc_num_harq_ids, ldpc_max_num_segments);
   AssertFatal(ret_loader == 0, "error loading LDPC library\n");
 
   init_DLSCH_struct(gNB);

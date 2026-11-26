@@ -21,9 +21,19 @@
 #define MAX_NUM_NR_DLSCH_SEGMENTS_PER_LAYER 36
 #endif
 
+/// Largest number of code blocks per TB the CUDA decoder buffers can be sized for (36 per layer x 4 layers)
+#define LDPC_CUDA_MAX_NUM_SEGMENTS (MAX_NUM_NR_DLSCH_SEGMENTS_PER_LAYER * 4)
+/// Per-code-block stride, in elements, of the HARQ soft buffers (int16) and of p_llr_dev (int8).
+/// Must match seglen = 68*384 in ldpc_rate_matching.cu and 68 * NR_LDPC_ZMAX in nrLDPC_decoder_BG1_cuda.cu.
+#define LDPC_CUDA_SEG_STRIDE (68 * 384)
+
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/// Code-block capacity of the CUDA decoder buffers (LDPC_CUDA_MAX_NUM_SEGMENTS unless the caller
+/// requested less through nrLDPC_coding_set_max_num_segments() before initialisation)
+extern int ldpc_cuda_max_num_segments;
 
 #define RowLength 96 //Zc = 384/4 = 96
 
