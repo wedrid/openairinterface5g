@@ -210,6 +210,17 @@ int nr_ulsch_decoding(PHY_VARS_gNB *phy_vars_gNB,
                     &TB_parameters->Z, // [hna] Z is Zc
                     &TB_parameters->F,
                     TB_parameters->BG);
+    printf("LDPC_PROFILE A=%u G=%u MCS=%u NPRB=%u Qm=%u BG=%u C=%u K=%u Zc=%u F=%u\n",
+       TB_parameters->A,
+       TB_parameters->G,
+       TB_parameters->mcs,
+       TB_parameters->nb_rb,
+       TB_parameters->Qm,
+       TB_parameters->BG,
+       TB_parameters->C,
+       TB_parameters->K,
+       TB_parameters->Z,
+       TB_parameters->F);
     harq_process->C = TB_parameters->C;
     harq_process->K = TB_parameters->K;
     harq_process->Z = TB_parameters->Z;
