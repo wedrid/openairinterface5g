@@ -40,6 +40,7 @@ uint32_t *input_devh[128];
 int managed = 0, concurrent = 0, uva = 0, pageable = 0, pageable_uses_host = 0, register_host = 0, integrated = 0;
 
 int cuda_support_set = 0;
+size_t ldpc_cuda_encoder_buffer_bytes = 0; // explicit allocations of cuda_support_init()
 
 extern cudaStream_t encoderStreams[4];
 
@@ -145,7 +146,54 @@ void cuda_support_init() {
   }
 
 
+  const size_t tables = (4 + 4) * sizeof(uint32_t *) + 128 * sizeof(uint8_t *);
+  const size_t buffers = 4 * (2 * 22 * 384 * sizeof(uint32_t)) + 4 * (68 * 384 * sizeof(uint32_t));
+  if (!pageable && !integrated) // device copies + pinned host copies
+    ldpc_cuda_encoder_buffer_bytes = 2 * (tables + buffers + 128 * (8448 / 8));
+  else // mapped pinned memory only
+    ldpc_cuda_encoder_buffer_bytes = tables + buffers;
+
   cuda_support_set=1;
+}
+
+/* Release what cuda_support_init() allocated. Called at shutdown, when no encoding is in progress. */
+void cuda_support_free(void)
+{
+  if (!cuda_support_set)
+    return;
+  if (!pageable && !integrated) {
+    for (int i = 0; i < 4; i++) {
+      cudaFree(c_devh[i]);
+      cudaFreeHost(c_host[i]);
+      cudaFree(d_devh[i]);
+      cudaFreeHost(d_host[i]);
+    }
+    for (int i = 0; i < 128; i++) {
+      cudaFree(input_devh[i]);
+      cudaFreeHost(input_host[i]);
+    }
+    cudaFree(c_dev);
+    cudaFree(d_dev);
+    cudaFree(input_dev);
+  } else {
+    // c_dev, d_dev, input_dev and c_devh/d_devh alias the mapped host allocations below
+    for (int i = 0; i < 4; i++) {
+      cudaFreeHost(c_host[i]);
+      cudaFreeHost(d_host[i]);
+    }
+  }
+  cudaFreeHost(c_host);
+  cudaFreeHost(d_host);
+  cudaFreeHost(input_host);
+  for (int i = 0; i < 4; i++)
+    c_devh[i] = d_devh[i] = NULL;
+  for (int i = 0; i < 128; i++)
+    input_devh[i] = NULL;
+  c_host = d_host = NULL;
+  input_host = NULL;
+  c_dev = d_dev = input_dev = NULL;
+  ldpc_cuda_encoder_buffer_bytes = 0;
+  cuda_support_set = 0;
 }
 
 uint32_t **LDPCencoder32(uint8_t **input, encoder_implemparams_t *impp)

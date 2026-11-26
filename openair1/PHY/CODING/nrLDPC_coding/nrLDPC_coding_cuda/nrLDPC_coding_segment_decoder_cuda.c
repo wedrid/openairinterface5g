@@ -315,20 +315,65 @@ void LDPCint_rm_init(int max_num_pxsch) {
 extern void LDPCinit_cuda(void);
 extern void cuda_support_init();
 
+static void LDPCint_rm_free(void)
+{
+  if (harq_d_array) {
+    for (int i = 0; i < d_array_size; i++)
+      if (harq_d_array[i])
+        cudaFree(harq_d_array[i]);
+    free(harq_d_array);
+    harq_d_array = NULL;
+  }
+  if (harq_d_array_dev) { cudaFree(harq_d_array_dev); harq_d_array_dev = NULL; }
+  if (harq_e_dev) { cudaFree(harq_e_dev); harq_e_dev = NULL; }
+  if (harq_f_dev) { cudaFree(harq_f_dev); harq_f_dev = NULL; }
+  d_array_size = 0;
+  harq_d_buffer_bytes = 0;
+}
+
+extern int cuda_support_set;
+extern size_t ldpc_cuda_working_buffer_bytes;
+extern size_t ldpc_cuda_encoder_buffer_bytes;
+
 int32_t nrLDPC_coding_init_cuda(int max_num_pxsch)
 {
-  cuda_support_init();
+  if (cuda_support_set == 0)
+    cuda_support_init();
 
   LDPCinit_cuda();
   LDPCint_rm_init(max_num_pxsch);
+
+  // one-time summary of the explicit allocations (contexts, streams and graphs not included)
+  const double MiB = 1024.0 * 1024.0;
+  const size_t harq_total = (size_t)d_array_size * harq_d_buffer_bytes;
+  const size_t harq_aux = sizeof(int16_t *) * d_array_size + MAXE * sizeof(int16_t) * (harq_f_dev ? 2 : 1);
+  const size_t total = harq_total + harq_aux + ldpc_cuda_working_buffer_bytes + ldpc_cuda_encoder_buffer_bytes;
+  LOG_A(NR_PHY, "[LDPC CUDA] %s: HARQ buffer count: %d\n", LDPC_CUDA_MEMFIX_TAG, d_array_size);
+  LOG_A(NR_PHY,
+        "[LDPC CUDA] HARQ buffer capacity: %d code blocks, %zu bytes per buffer\n",
+        ldpc_cuda_max_num_segments,
+        harq_d_buffer_bytes);
+  LOG_A(NR_PHY, "[LDPC CUDA] Total HARQ allocation: %.2f MiB\n", harq_total / MiB);
+  LOG_A(NR_PHY,
+        "[LDPC CUDA] Working buffers: %.2f MiB, deinterleaver/pointer tables: %.2f MiB, encoder: %.2f MiB\n",
+        ldpc_cuda_working_buffer_bytes / MiB,
+        harq_aux / MiB,
+        ldpc_cuda_encoder_buffer_bytes / MiB);
+  LOG_A(NR_PHY, "[LDPC CUDA] Total explicit CUDA allocations: %.2f MiB\n", total / MiB);
   return 0;
 }
 
-void LDPCshutdown_cuda(void);
+int32_t LDPCshutdown_cuda(void);
 
 int32_t nrLDPC_coding_shutdown_cuda(void)
 {
+  // No decode may be in progress, and no queued GPU work may still reference the buffers.
+  // Shutdown only: the decoding path is not affected by this synchronisation.
+  pthread_mutex_lock(&decoder_mutex);
+  cudaDeviceSynchronize();
+  LDPCint_rm_free();
   LDPCshutdown_cuda();
+  pthread_mutex_unlock(&decoder_mutex);
   return 0;
 }
 

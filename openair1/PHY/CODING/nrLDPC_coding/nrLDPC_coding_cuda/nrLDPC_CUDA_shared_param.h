@@ -21,6 +21,9 @@
 #define MAX_NUM_NR_DLSCH_SEGMENTS_PER_LAYER 36
 #endif
 
+/// Identifies libraries built with the memory-footprint changes (printed at init, visible with `strings`)
+#define LDPC_CUDA_MEMFIX_TAG "ldpc-cuda-memfix-1"
+
 /// Largest number of code blocks per TB the CUDA decoder buffers can be sized for (36 per layer x 4 layers)
 #define LDPC_CUDA_MAX_NUM_SEGMENTS (MAX_NUM_NR_DLSCH_SEGMENTS_PER_LAYER * 4)
 /// Per-code-block stride, in elements, of the HARQ soft buffers (int16) and of p_llr_dev (int8).

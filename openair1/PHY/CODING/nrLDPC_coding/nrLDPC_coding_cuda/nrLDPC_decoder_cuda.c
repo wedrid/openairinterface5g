@@ -430,8 +430,13 @@ int32_t LDPCinit_cuda()
   return 0;
 }
 
+void cuda_support_free(void);
+
 int32_t LDPCshutdown_cuda()
 {
+  // shutdown only: make sure no queued GPU work still references the buffers released below
+  cudaDeviceSynchronize();
+
   if (cnProcBuf_dev) { cudaFree(cnProcBuf_dev); cnProcBuf_dev = NULL; }
   if (bnProcBuf_dev) { cudaFree(bnProcBuf_dev); bnProcBuf_dev = NULL; }
   if (llrRes_dev)   { cudaFree(llrRes_dev);   llrRes_dev = NULL; }
@@ -470,6 +475,10 @@ int32_t LDPCshutdown_cuda()
 
   decoder_streamsCreated = false;
   encoder_streamsCreated = false;
+  ldpc_cuda_working_buffer_bytes = 0;
+
+  // encoder buffers allocated by cuda_support_init(); a later init allocates them again
+  cuda_support_free();
 
   printf("[CUDA] Intermediate buffers and streams destroyed.\n");
 
