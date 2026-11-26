@@ -51,29 +51,50 @@ int8_t* p_llr_dev;
 int8_t* p_out_dev;
 
 extern int pageable, integrated;
+size_t ldpc_cuda_working_buffer_bytes = 0; // total bytes of the buffers below
 
 int cuda_support_init_decoder()
 {
-  // use cudaMalloc for all inner buffers
+  // use cudaMalloc for all inner buffers. One TB is decoded at a time (decoder_mutex, stream 0) and the
+  // kernels index every buffer by code block (blockIdx.y < n_segments), so each buffer holds
+  // ldpc_cuda_max_num_segments code blocks with the per-code-block stride the kernels use.
   cudaError_t err;
+  const size_t nseg = ldpc_cuda_max_num_segments;
+  const size_t cn_bytes = sizeof(int8_t) * nseg * NR_LDPC_SIZE_CN_PROC_BUF;
+  const size_t bn_bytes = sizeof(int8_t) * nseg * NR_LDPC_SIZE_BN_PROC_BUF;
+  const size_t llr_bytes = sizeof(int8_t) * nseg * NR_LDPC_MAX_NUM_LLR; // stride >= 68 * NR_LDPC_ZMAX
+  ldpc_cuda_working_buffer_bytes = 0;
 
-  err = cudaMalloc((void**)&cnProcBuf_dev, sizeof(int8_t) * MAX_NUM_NR_DLSCH_SEGMENTS_PER_LAYER * 4 * NR_LDPC_SIZE_CN_PROC_BUF);
+  err = cudaMalloc((void**)&cnProcBuf_dev, cn_bytes);
   AssertFatal(err == cudaSuccess, "CUDA Error (cnProcBuf_dev): %s\n", cudaGetErrorString(err));
+  ldpc_cuda_working_buffer_bytes += cn_bytes;
 
-  err = cudaMalloc((void**)&bnProcBuf_dev, sizeof(int8_t) * MAX_NUM_NR_DLSCH_SEGMENTS_PER_LAYER * 4 * NR_LDPC_SIZE_BN_PROC_BUF);
+  err = cudaMalloc((void**)&bnProcBuf_dev, bn_bytes);
   AssertFatal(err == cudaSuccess, "CUDA Error (bnProcBuf_dev): %s\n", cudaGetErrorString(err));
+  ldpc_cuda_working_buffer_bytes += bn_bytes;
 
-  err = cudaMalloc((void**)&llrRes_dev, sizeof(int8_t) * MAX_NUM_NR_DLSCH_SEGMENTS_PER_LAYER * 4 * NR_LDPC_MAX_NUM_LLR);
+  err = cudaMalloc((void**)&llrRes_dev, llr_bytes);
   AssertFatal(err == cudaSuccess, "CUDA Error (llrRes_dev): %s\n", cudaGetErrorString(err));
+  ldpc_cuda_working_buffer_bytes += llr_bytes;
 
-  err = cudaMalloc((void**)&llrProcBuf_dev, sizeof(int8_t) * MAX_NUM_NR_DLSCH_SEGMENTS_PER_LAYER * 4 * NR_LDPC_MAX_NUM_LLR);
+  err = cudaMalloc((void**)&llrProcBuf_dev, llr_bytes);
   AssertFatal(err == cudaSuccess, "CUDA Error (llrProcBuf_dev): %s\n", cudaGetErrorString(err));
+  ldpc_cuda_working_buffer_bytes += llr_bytes;
 
-  err = cudaMalloc((void**)&p_llr_dev, sizeof(int8_t) * MAX_NUM_NR_DLSCH_SEGMENTS_PER_LAYER * 4 * NR_LDPC_MAX_NUM_LLR);
+  err = cudaMalloc((void**)&p_llr_dev, llr_bytes);
   AssertFatal(err == cudaSuccess, "CUDA Error (p_llr_dev): %s\n", cudaGetErrorString(err));
-  cudaMemset(p_llr_dev, 0, sizeof(int8_t) * MAX_NUM_NR_DLSCH_SEGMENTS_PER_LAYER * 4 * NR_LDPC_MAX_NUM_LLR);
-  err = cudaMalloc((void**)&p_out_dev, sizeof(int8_t) * MAX_NUM_NR_DLSCH_SEGMENTS_PER_LAYER * 4 * NR_LDPC_MAX_NUM_LLR);
-  AssertFatal(err == cudaSuccess, "CUDA Error (p_llr_dev): %s\n", cudaGetErrorString(err));
+  cudaMemset(p_llr_dev, 0, llr_bytes);
+  ldpc_cuda_working_buffer_bytes += llr_bytes;
+
+  // p_out_dev is only a staging buffer for discrete GPUs: with pageable or integrated memory the
+  // decoder writes to the caller's output directly (see nrLDPC_decoder_core_dynamic())
+  if (!pageable && !integrated) {
+    err = cudaMalloc((void**)&p_out_dev, llr_bytes);
+    AssertFatal(err == cudaSuccess, "CUDA Error (p_out_dev): %s\n", cudaGetErrorString(err));
+    ldpc_cuda_working_buffer_bytes += llr_bytes;
+  } else {
+    p_out_dev = NULL;
+  }
 
   printf("[CUDA] Intermediate buffers allocated in Device Memory.\n");
 
@@ -171,7 +192,8 @@ void init_decoder_warmup()
   int8_t* dummy_input_llr = NULL;
   int8_t* dummy_output_bits = NULL;
   uint32_t max_z = 384;
-  uint32_t max_n_segs = STATIC_SEG_SIZE;
+  // never record/run more code blocks than the decoder buffers hold (small carriers)
+  uint32_t max_n_segs = STATIC_SEG_SIZE < ldpc_cuda_max_num_segments ? STATIC_SEG_SIZE : ldpc_cuda_max_num_segments;
 
   size_t input_size_bytes = 68 * max_z * max_n_segs * sizeof(int8_t);
   size_t output_size_bytes = 8448 * max_n_segs * sizeof(int8_t);
@@ -193,7 +215,7 @@ void init_decoder_warmup()
         uint32_t K = 22 * Z;
         uint32_t numLLR = (R == 13) ? NR_LDPC_NCOL_BG1_R13 * Z : NR_LDPC_NCOL_BG1_R23 * Z;
         uint8_t numMaxIter = 2; // 2 iterations for faster warmup
-        uint8_t n_segments = STATIC_SEG_SIZE;
+        uint8_t n_segments = max_n_segs;
 
         // Bind dummy buffers
         gpu_graph_cache[node_idx].bridge_ptr->p_llr_ptr = dummy_input_llr;
@@ -288,7 +310,7 @@ void init_decoder_warmup()
         uint32_t K = 22 * Z;
         uint32_t numLLR = (R == 13) ? NR_LDPC_NCOL_BG1_R13 * Z : NR_LDPC_NCOL_BG1_R23 * Z;
         uint8_t numMaxIter = 2; // 2 iterations for faster warmup
-        uint8_t n_segments = STATIC_SEG_SIZE;
+        uint8_t n_segments = max_n_segs;
 
         // Bind dummy buffers
         gpu_graph_cache[0].bridge_ptr->p_llr_ptr = dummy_input_llr;
@@ -468,6 +490,11 @@ int32_t LDPCdecoder_cuda(t_nrLDPC_dec_params* p_decParams,
   }
   // Launch LDPC decoder core for all segments
   int n_segments = p_decParams->n_segments;
+  // the decoder buffers hold ldpc_cuda_max_num_segments code blocks (TB-level callers reject larger TBs first)
+  AssertFatal(n_segments > 0 && n_segments <= ldpc_cuda_max_num_segments,
+              "LDPC CUDA: %d code blocks, buffer capacity %d\n",
+              n_segments,
+              ldpc_cuda_max_num_segments);
 
   int numIter = nrLDPC_decoder_core_dynamic(p_llr, (int8_t*)p_out, n_segments, p_decParams, p_profiler, ab);
 
